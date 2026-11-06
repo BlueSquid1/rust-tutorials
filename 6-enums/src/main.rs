@@ -40,6 +40,7 @@ fn get_raw_address(addr: &IpAddr) -> String {
             let oct1 = x.oct1;
             let oct2 = x.oct2;
             let oct3 = x.oct3;
+            // This is the best way to cast a bunch of variables to a string in Rust.
             let result = format!("{}, {}, {}, {}", oct0, oct1, oct2, oct3);
             result
         }
