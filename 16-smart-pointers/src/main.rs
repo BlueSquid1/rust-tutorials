@@ -1,28 +1,69 @@
-use std::{fmt::Display, rc::Rc};
+use std::{
+    cell::RefCell,
+    fmt::Display,
+    rc::{Rc, Weak},
+};
 
-enum List<T> {
-    Nil,
-    Cons(T, Rc<List<T>>),
+// Box<T> = std::unique_ptr<T>
+// Rc<T> = std::shared_ptr<T>
+// wrapping something in a RefCell<T> allows you disable the borrower checker at compile time
+// and move the checks to runtime if you know your code won't cause a data race condition.
+
+// Rc<T> almost always needs to be wrapped in RefCell<T> otherwise the borrow checker will only all
+// multiple read only copies of T.
+
+struct Node<T> {
+    val: T,
+    // can get away with children: Vec<Box<Node<T>>> if we don't need a parent member variable.
+    // Adding the parent member variable means we need to make a weak smart pointer which requires a
+    // Rc source. And to prevent the borrow checker from complaining we need to wrap this in a RefCell.
+    // Hence why the children type is so messy.
+    children: RefCell<Vec<Rc<Node<T>>>>,
+    parent: RefCell<Weak<Node<T>>>,
 }
 
-fn print_list<T>(head: &List<T>)
-where
-    T: Display,
-{
-    let mut cur_item = head;
-    while let List::Cons(val, next_item) = cur_item {
-        println!("{}", val);
-        cur_item = next_item;
+impl<T> Node<T> {
+    // Check like C++, we return a shared pointer so the callee doesn't need to worry about
+    // memory management.
+    fn new(val: T) -> Rc<Self> {
+        Rc::new(Self {
+            val: val,
+            parent: RefCell::new(Weak::new()),
+            children: RefCell::new(Vec::new()),
+        })
     }
-    println!("");
+
+    // Notice how it takes in a mutable borrow of a shared pointer.
+    // This is so we can create a weak pointer from it.
+    // we actually don't need to make self mut however it enforces that the
+    // callee mark the node and mutable if they add to it.
+    fn add_child(self: &mut Rc<Self>, node: Rc<Node<T>>) {
+        *node.parent.borrow_mut() = Rc::downgrade(self);
+        self.children.borrow_mut().push(node);
+    }
+}
+impl<T: Display> Display for Node<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} and children: [", self.val)?;
+        for child in self.children.borrow().iter() {
+            write!(f, "{}, ", child.val)?;
+        }
+        writeln!(f, "]")?;
+        return Ok(());
+    }
 }
 
 fn main() {
-    let a = Rc::new(List::Cons(5, Rc::new(List::Cons(10, Rc::new(List::Nil)))));
-    let b = List::Cons(3, a.clone());
-    let c = List::Cons(4, Rc::clone(&a));
+    let leaf1 = Node::new(1);
+    let leaf2 = Node::new(2);
 
-    print_list(&a);
-    print_list(&b);
-    print_list(&c);
+    let mut trunk1 = Node::new(10);
+    let mut trunk2 = Node::new(20);
+
+    trunk1.add_child(leaf1);
+    trunk1.add_child(leaf2);
+    trunk2.add_child(Rc::clone(&trunk1));
+
+    println!("trunk1 {}", trunk1);
+    println!("trunk2 {}", trunk2);
 }
